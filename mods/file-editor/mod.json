@@ -1,0 +1,37 @@
+{
+  "place": "none",
+  "title": "Editor",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "Editor: Toggle Preview",
+      "command": "file-editor.preview",
+      "group": "Editor",
+      "words": "markdown csv svg html render toggle"
+    },
+    {
+      "title": "Editor: Open HTML in Browser",
+      "command": "file-editor.open-browser",
+      "group": "Editor",
+      "words": "html preview interactive"
+    },
+    {
+      "title": "Editor: Open Link at Cursor",
+      "command": "file-editor.open-link",
+      "group": "Editor",
+      "words": "url browser website"
+    },
+    {
+      "title": "Editor: Toggle Line Wrap",
+      "command": "file-editor.wrap",
+      "group": "Editor",
+      "words": "soft wrap lines"
+    },
+    {
+      "title": "Reveal Active File in Files",
+      "command": "file-editor.reveal",
+      "group": "Editor",
+      "words": "show locate explorer tree"
+    }
+  ]
+}

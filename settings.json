@@ -1,0 +1,19 @@
+{
+  "option_as_alt": "auto",
+  "copy_on_select": true,
+  "zoom": 1,
+  "sounds": {
+    "enabled": true
+  },
+  "font": "VictorMono Nerd Font Propo",
+  "font_size": 16,
+  "font_ligatures": false,
+  "terminal_line_height": 1.1,
+  "terminal_cell_width": 1,
+  "terminal_scroll_speed": 1,
+  "ui_font": "VictorMono Nerd Font Propo",
+  "minimum_contrast": 1,
+  "appearance": "dark",
+  "theme": "gruvbox",
+  "font_weight": 700
+}
