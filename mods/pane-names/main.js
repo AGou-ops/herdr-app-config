@@ -12,7 +12,35 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, layout, shared, spaces } from "herdr";
+import { openOverlay, panes, props, run, setShared, theme, home, layout, shared, spaces } from "herdr";
+
+// The tab bar's drag state: shared with the `tab-drag` mod.
+const DRAG_KEY = "tab-drag.state";
+// Where each header is: the tab drag uses it to split the pane under the pointer.
+const GEOMETRY_KEY = "pane-geometry";
+
+function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+// The top tab bar: the tab-drag mod lives there. Width is filled in by the
+// overlay (the bar runs to the window's right edge).
+function tabBar() {
+  const root = layout();
+  const sidebar = findNode(root, "sidebar");
+  const tabs = findNode(root, "tabs");
+  return {
+    x: sidebar && !sidebar.hidden ? (sidebar.size?.px ?? 0) + 1 : 0,
+    y: 0,
+    width: 0,
+    height: tabs?.size?.px ?? 42,
+  };
+}
 // names: a made-up folder and name while shared `names.hidden` is on.
 import * as alias from "./alias.js";
 
@@ -61,10 +89,93 @@ function terminalHistoryTarget(bottom) {
 }
 
 export default class Pane extends View {
-  init() { this.hovered = false; }
+  init() { this.hovered = false; this.panePress = null; }
 
   me() {
     return panes().find((p) => p.pane === props()?.pane);
+  }
+
+  // The header's window bounds are the pane's x, y and width. Height comes from
+  // the next header in the same column (see the tab-drag mod).
+  reportBounds(event) {
+    const pane = props()?.pane;
+    const b = event.bounds;
+    if (!pane || !b) return;
+    const all = shared(GEOMETRY_KEY) ?? {};
+    const prev = all[pane];
+    if (prev && Math.abs(prev.x - b.x) < 1 && Math.abs(prev.y - b.y) < 1 && Math.abs(prev.w - b.width) < 1) return;
+    setShared(GEOMETRY_KEY, { ...all, [pane]: { x: b.x, y: b.y, w: b.width } });
+  }
+
+  // A press on the header becomes a drag once it moves: the pane can trade
+  // places with another pane or become a tab on the bar.
+  headerPress(event, _cx, name) {
+    this.panePress = { start: event.position ?? { x: 0, y: 0 }, name };
+  }
+
+  headerMove(event, cx) {
+    const press = this.panePress;
+    if (!press) return;
+    if (event.pressed_button !== "left") { this.panePress = null; return; }
+    const point = event.position ?? press.start;
+    const dx = point.x - press.start.x;
+    const dy = point.y - press.start.y;
+    if (dx * dx + dy * dy < 36) return;
+    this.panePress = null;
+    const p = this.me();
+    if (p) this.beginMove(p, event, cx, press.name);
+  }
+
+  // Drag this pane's terminal to the tab bar to take it out of the split.
+  beginMove(p, event, cx, name) {
+    if (shared(DRAG_KEY)?.active) return;
+    const siblings = panes().filter((pane) => pane.tab === p.tab);
+    if (siblings.length < 2 || !p.terminal) return;
+    const space = spaces().find((s) => s.tabs?.some((tab) => tab.id === p.tab));
+    const bar = tabBar();
+    const point = event.position ?? { x: 0, y: 0 };
+    const overlay = openOverlay({
+      mod: "tab-drag",
+      kind: "window",
+      frame: "none",
+      at: { x: 0, y: 0 },
+      width: 1,
+      height: 1,
+      props: { tabDragLayer: true },
+    });
+    setShared(DRAG_KEY, {
+      active: true,
+      kind: "pane",
+      pane: p.pane,
+      terminal: p.terminal,
+      tab: p.tab,
+      space: space?.id ?? null,
+      name,
+      icon: p.program?.icon ?? null,
+      iconTint: p.program?.tint ?? true,
+      point,
+      bar,
+      overBar: point.y <= bar.y + bar.height + 2,
+      overlay,
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+  }
+
+  moveButton(t, p, name) {
+    return div()
+      .id(`ph-m-${p.pane}`)
+      .p(3)
+      .rounded(4)
+      .text_color(t.dim)
+      .tooltip("Move to a new tab")
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (e, cx) => {
+        cx.stop_propagation();
+        this.beginMove(p, e, cx, name);
+      })
+      .on_click((_e, cx) => cx.stop_propagation())
+      .child(svg("mods/pane-names/to-tab.svg").size(14));
   }
 
   button(t, id, icon, command, args) {
@@ -105,6 +216,9 @@ export default class Pane extends View {
       .when(!bottom, el => el.border_b(1))
       .border_color(t.border)
       .text_size(12)
+      .on_window_mouse_move((event, cx) => { this.reportBounds(event); this.headerMove(event, cx); })
+      .on_mouse_down("left", (event, cx) => { this.reportBounds(event); this.headerPress(event, cx, name); })
+      .on_mouse_up("left", () => { this.panePress = null; })
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))
       // names: mod panes keep their own side-button handlers.
@@ -116,6 +230,7 @@ export default class Pane extends View {
       .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(st === "done", el => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
       .when(this.hovered, el => el
+        .when(panes().filter((x) => x.tab === p.tab).length > 1 && Boolean(p.terminal), e => e.child(this.moveButton(t, p, name)))
         .child(this.button(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
         .child(this.button(t, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
         .child(this.button(t, `ph-z-${pane}`, p.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }))

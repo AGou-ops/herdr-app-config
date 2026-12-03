@@ -82,7 +82,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "tabs-names"
+            "mod": "tab-drag"
           },
           "size": {
             "px": 42
