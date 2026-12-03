@@ -2,13 +2,21 @@
 // panes": every pane but the focused one gets its own tab, still running.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { closeOverlay, notify, panes, props, run, theme } from "herdr";
+import { closeOverlay, notify, openOverlay, panes, props, run, spaces, theme } from "herdr";
 
 function icon(command) {
   if (command === "tab.rename") return "mods/workspace-chrome/square-pen.svg";
-  if (command === "tab.new") return "mods/workspace-chrome/plus.svg";
+  if (command === "tab.new" || command === "new-tab") return "mods/workspace-chrome/plus.svg";
   if (command === "unsplit-all") return "mods/workspace-chrome/layers.svg";
   return "mods/workspace-chrome/x.svg";
+}
+
+// Same append-last behavior as the tab bar's + menu.
+function newTab(spaceId) {
+  const space = spaces().find((s) => s.id === spaceId);
+  if (!space) return;
+  run("tab.new", { space: spaceId, focus: false });
+  run("tab.select", { index: space.tabs.length + 1 });
 }
 
 async function waitFor(cx, predicate, timeout) {
@@ -85,12 +93,23 @@ export default class TabMenu extends View {
   items() {
     const target = props()?.target ?? {};
     const id = target.id;
+    const space = spaces().find((s) => s.tabs?.some((tab) => tab.id === id));
+    const tabs = space?.tabs ?? [];
+    const index = tabs.findIndex((tab) => tab.id === id);
     const count = panes().filter((pane) => pane.tab === id).length;
+    const left = index > 0 ? tabs.slice(0, index) : [];
+    const right = index >= 0 ? tabs.slice(index + 1) : [];
     return [
       ["Rename", "tab.rename", { id }],
-      ["New tab", "tab.new", { space: target.space }],
+      ["New tab", "new-tab", { space: target.space ?? space?.id }],
       ...(count > 1 ? [["Unsplit all panes", "unsplit-all", { id }]] : []),
-      ["Close", "tab.close", { id }],
+      ...(left.length
+        ? [["Close tabs to the left", "close-tabs", { id, side: "left", ids: left.map((tab) => tab.id) }]]
+        : []),
+      ...(right.length
+        ? [["Close tabs to the right", "close-tabs", { id, side: "right", ids: right.map((tab) => tab.id) }]]
+        : []),
+      ["Close", "close-tabs", { id, side: "tab", ids: [id] }],
     ];
   }
 
@@ -107,6 +126,36 @@ export default class TabMenu extends View {
         await unsplitAll(cx, it[2].id);
         closeOverlay(props().overlay);
       }, { owner: null });
+      return;
+    }
+    if (it[1] === "new-tab") {
+      closeOverlay(props().overlay);
+      newTab(it[2].space);
+      return;
+    }
+    if (it[1] === "close-tabs") {
+      const target = props()?.target ?? {};
+      const space = spaces().find((s) => s.tabs?.some((tab) => tab.id === target.id));
+      const tabs = space?.tabs ?? [];
+      const ids = it[2].ids ?? [];
+      const names = ids.map((tabId) => tabs.find((tab) => tab.id === tabId)?.name ?? tabId);
+      const side = it[2].side;
+      const title = side === "tab"
+        ? `Close “${names[0] ?? "tab"}”?`
+        : `Close ${ids.length} tab${ids.length === 1 ? "" : "s"} to the ${side}?`;
+      const detail = side === "tab"
+        ? (tabs.length === 1
+          ? "Its terminals will end, and its space will close."
+          : "Its terminals will end.")
+        : `Close: ${names.join(", ")}. Their terminals will end.`;
+      closeOverlay(props().overlay);
+      openOverlay({
+        mod: "tab-close-confirm",
+        kind: "dialog",
+        width: 460,
+        height: 240,
+        props: { title, detail, tabs: ids },
+      });
       return;
     }
     closeOverlay(props().overlay);
